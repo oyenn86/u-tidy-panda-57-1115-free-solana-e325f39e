@@ -42,10 +42,16 @@ let safeguardDone = false;
 
 function recordCloses(state: BarsState): void {
   for (const { symbol } of state.hello.symbols) {
-    const list = closes.get(symbol) ?? [];
+    let list = closes.get(symbol);
+    if (list === undefined) {
+      list = [];
+      closes.set(symbol, list);
+    }
     const c = state.close(symbol);
     list.push(c === null ? Number.NaN : Number(c));
-    closes.set(symbol, list);
+    // score() only reads the last LOOKBACK + 1 closes; keep memory bounded
+    // on long replays without changing the window it sees.
+    if (list.length > LOOKBACK + 1) list.splice(0, list.length - LOOKBACK - 1);
   }
 }
 
@@ -152,8 +158,9 @@ await runBars({
     const chosen = median > 0 ? scored.slice(0, TOP_N).filter((x) => x.value > 0).map((x) => x.symbol) : [];
 
     const weightBps = chosen.length === 0 ? 0 : Math.min(MAX_WEIGHT_BPS, Math.floor(10_000 / chosen.length));
+    const chosenSet = new Set(chosen);
     const targets = new Map<string, bigint>(
-      symbols.map((s) => [s, chosen.includes(s) ? (state.equity * BigInt(weightBps)) / 10_000n : 0n]),
+      symbols.map((s) => [s, chosenSet.has(s) ? (state.equity * BigInt(weightBps)) / 10_000n : 0n]),
     );
 
     const minAdjust = (state.equity * BigInt(MIN_ADJUST_BPS)) / 10_000n;
